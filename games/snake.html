@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#14121f">
+<title>뱀 게임</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="common.css">
+<style>
+  #board{display:block;width:100%;aspect-ratio:1;background:#0d1a14;border:1px solid var(--line);border-radius:14px;touch-action:none}
+  .pad{display:grid;grid-template-columns:repeat(3,64px);grid-template-rows:repeat(2,54px);gap:8px;justify-content:center;margin-top:12px}
+  .pad button{font-size:22px;padding:0}
+  .pad .up{grid-column:2}.pad .left{grid-column:1;grid-row:2}.pad .down{grid-column:2;grid-row:2}.pad .right{grid-column:3;grid-row:2}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><a class="back" href="./">← 목록</a><h1>🐍 뱀 게임</h1></div>
+  <div class="stats">
+    <div class="stat"><small>점수</small><b id="score">0</b></div>
+    <div class="stat"><small>최고</small><b id="best">0</b></div>
+    <div class="stat"><small>속도</small><b id="lv">1</b></div>
+  </div>
+  <canvas id="board" width="400" height="400"></canvas>
+  <div class="msg" id="msg">시작 버튼을 누르거나 방향키를 누르세요</div>
+  <div class="row" style="justify-content:center">
+    <button class="main" id="start">시작</button>
+    <button id="pause">일시정지</button>
+    <button id="wall">벽: 부딪히면 끝</button>
+  </div>
+  <div class="pad">
+    <button class="up" data-d="up">▲</button>
+    <button class="left" data-d="left">◀</button>
+    <button class="down" data-d="down">▼</button>
+    <button class="right" data-d="right">▶</button>
+  </div>
+  <p class="help">조작: 방향키·WASD, 화면 밀기(스와이프), 아래 버튼. 스페이스바 = 일시정지.<br>
+  ⭐ 황금 먹이는 잠깐만 나타나고 5점이에요. "벽 통과"로 바꾸면 반대쪽으로 나올 수 있어요.</p>
+</div>
+<script>
+const N = 20, cv = document.getElementById('board'), ctx = cv.getContext('2d'), C = cv.width / N;
+const $ = (id) => document.getElementById(id);
+const DIRS = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
+let snake, dir, queue, food, gold, score, running = false, paused = false, timer = null, wrap = false;
+let best = +(localStorage.getItem('snake-best') || 0);
+$('best').textContent = best;
+
+function freeCell() {
+  while (true) {
+    const p = [Math.floor(Math.random() * N), Math.floor(Math.random() * N)];
+    if (!snake.some((s) => s[0] === p[0] && s[1] === p[1]) && !(food && food[0] === p[0] && food[1] === p[1])) return p;
+  }
+}
+function reset() {
+  snake = [[9, 10], [8, 10], [7, 10]]; dir = 'right'; queue = []; score = 0; gold = null; food = null;
+  food = freeCell(); $('score').textContent = 0; $('lv').textContent = 1;
+}
+function speed() { return Math.max(55, 150 - Math.floor(score / 5) * 8); }
+function start() {
+  reset(); running = true; paused = false; $('msg').className = 'msg'; $('msg').textContent = '';
+  $('pause').textContent = '일시정지'; draw(); clearTimeout(timer); timer = setTimeout(loop, speed());
+}
+function loop() {
+  clearTimeout(timer);
+  if (!running || paused) return;
+  step(); draw();
+  if (running) timer = setTimeout(loop, speed());
+}
+function step() {
+  if (queue.length) dir = queue.shift();
+  const d = DIRS[dir];
+  let h = [snake[0][0] + d[0], snake[0][1] + d[1]];
+  if (wrap) h = [(h[0] + N) % N, (h[1] + N) % N];
+  const out = h[0] < 0 || h[1] < 0 || h[0] >= N || h[1] >= N;
+  const eatFood = h[0] === food[0] && h[1] === food[1];
+  const eatGold = gold && h[0] === gold.p[0] && h[1] === gold.p[1];
+  const body = eatFood || eatGold ? snake : snake.slice(0, -1);
+  if (out || body.some((s) => s[0] === h[0] && s[1] === h[1])) return gameOver();
+  snake.unshift(h);
+  if (eatFood) {
+    score++; food = freeCell();
+    if (!gold && Math.random() < 0.2) gold = { p: freeCell(), t: 40 };
+    vibrate(15);
+  } else if (eatGold) {
+    score += 5; gold = null; vibrate([20, 30, 20]);
+  } else snake.pop();
+  if (gold && --gold.t <= 0) gold = null;
+  $('score').textContent = score; $('lv').textContent = 1 + Math.floor(score / 5);
+}
+function gameOver() {
+  running = false; vibrate(200);
+  if (score > best) { best = score; localStorage.setItem('snake-best', best); $('best').textContent = best; $('msg').textContent = `🎉 새 최고 기록! ${score}점`; $('msg').className = 'msg win'; }
+  else $('msg').textContent = `게임 끝! ${score}점 · 시작을 눌러 다시 하기`;
+  draw(true);
+}
+function vibrate(p) { if (navigator.vibrate) try { navigator.vibrate(p); } catch (e) {} }
+function cell(x, y, color, r = 4, pad = 1) {
+  ctx.fillStyle = color; ctx.beginPath();
+  ctx.roundRect ? ctx.roundRect(x * C + pad, y * C + pad, C - pad * 2, C - pad * 2, r) : ctx.rect(x * C + pad, y * C + pad, C - pad * 2, C - pad * 2);
+  ctx.fill();
+}
+function draw(dead) {
+  ctx.fillStyle = '#0d1a14'; ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.fillStyle = '#12241b';
+  for (let y = 0; y < N; y++) for (let x = (y % 2); x < N; x += 2) ctx.fillRect(x * C, y * C, C, C);
+  cell(food[0], food[1], '#ff6b8b', 10, 3);
+  if (gold) cell(gold.p[0], gold.p[1], gold.t < 12 && gold.t % 2 ? '#7a6420' : '#ffcf5a', 10, 2);
+  snake.forEach((s, i) => cell(s[0], s[1], dead ? '#6b6b7a' : i === 0 ? '#9cffc8' : `hsl(${150 - i * 2},70%,${55 - Math.min(i, 20)}%)`, 5));
+  const [hx, hy] = snake[0], d = DIRS[dir];
+  ctx.fillStyle = '#0d1a14';
+  {
+    const cx = hx * C + C / 2 + d[0] * C * 0.15, cy = hy * C + C / 2 + d[1] * C * 0.15;
+    const ox = d[1] * C * 0.2, oy = d[0] * C * 0.2;
+    ctx.beginPath(); ctx.arc(cx + ox, cy + oy, 2, 0, 7); ctx.arc(cx - ox, cy - oy, 2, 0, 7); ctx.fill();
+  }
+  if (paused) { ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillRect(0, 0, cv.width, cv.height); ctx.fillStyle = '#fff'; ctx.font = 'bold 28px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('일시정지', cv.width / 2, cv.height / 2); }
+}
+function turn(nd) {
+  if (!running) { start(); }
+  const last = queue.length ? queue[queue.length - 1] : dir;
+  const a = DIRS[last], b = DIRS[nd];
+  if (a[0] + b[0] === 0 && a[1] + b[1] === 0) return;
+  if (last !== nd && queue.length < 3) queue.push(nd);
+}
+function togglePause() {
+  if (!running) return;
+  paused = !paused; $('pause').textContent = paused ? '계속하기' : '일시정지';
+  if (paused) draw(); else loop();
+}
+const KEYS = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', w: 'up', s: 'down', a: 'left', d: 'right', W: 'up', S: 'down', A: 'left', D: 'right' };
+addEventListener('keydown', (e) => {
+  if (KEYS[e.key]) { e.preventDefault(); turn(KEYS[e.key]); }
+  else if (e.key === ' ') { e.preventDefault(); running ? togglePause() : start(); }
+});
+document.querySelectorAll('.pad button').forEach((b) => b.addEventListener('pointerdown', (e) => { e.preventDefault(); turn(b.dataset.d); }));
+let t0 = null;
+cv.addEventListener('pointerdown', (e) => { t0 = [e.clientX, e.clientY]; });
+cv.addEventListener('pointerup', (e) => {
+  if (!t0) return;
+  const dx = e.clientX - t0[0], dy = e.clientY - t0[1]; t0 = null;
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < 20) return;
+  turn(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up'));
+});
+$('start').onclick = start;
+$('pause').onclick = togglePause;
+$('wall').onclick = () => { wrap = !wrap; $('wall').textContent = wrap ? '벽: 통과' : '벽: 부딪히면 끝'; };
+document.addEventListener('visibilitychange', () => { if (document.hidden && running && !paused) togglePause(); });
+reset(); draw();
+</script>
+<script src="sw-register.js"></script>
+</body>
+</html>

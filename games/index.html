@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14121f">
+<title>오프라인 게임 모음</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="common.css">
+<style>
+  .game{display:grid;grid-template-columns:56px 1fr;gap:14px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px;margin-bottom:10px;text-decoration:none;color:var(--text)}
+  .game .ico{width:56px;height:56px;border-radius:14px;display:grid;place-items:center;font-size:30px}
+  .game h2{margin:0;font-size:17px}
+  .game p{margin:3px 0 0;color:var(--sub);font-size:13px;line-height:1.5}
+  .best{color:var(--accent);font-size:12px;margin-top:4px}
+  #net{font-size:13px;color:var(--sub);margin:0 0 14px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><a class="back" href="../">← 앱 모음</a><h1>오프라인 게임 모음</h1></div>
+  <p id="net">한 번 열어 두면 인터넷이 없어도 할 수 있어요.</p>
+
+  <a class="game" href="snake.html">
+    <div class="ico" style="background:#1d3a2c">🐍</div>
+    <div><h2>뱀 게임</h2><p>먹이를 먹을수록 길어지고 빨라지는 뱀을 조종하세요. 벽이나 내 몸에 부딪히면 끝.</p><div class="best" data-key="snake-best"></div></div>
+  </a>
+  <a class="game" href="memory.html">
+    <div class="ico" style="background:#3a2240">🃏</div>
+    <div><h2>카드 짝맞추기</h2><p>뒤집힌 카드 중 같은 그림 두 장을 찾아요. 적은 횟수로 모두 맞혀 보세요.</p><div class="best" data-key="memory-best"></div></div>
+  </a>
+  <a class="game" href="omok.html">
+    <div class="ico" style="background:#4a3720">⚫</div>
+    <div><h2>오목</h2><p>돌 다섯 개를 한 줄로 먼저 놓으면 이겨요. 컴퓨터와 대결하거나 둘이서 번갈아 두기.</p><div class="best" data-key="omok-wins"></div></div>
+  </a>
+  <a class="game" href="slide.html">
+    <div class="ico" style="background:#1f2f4a">🔢</div>
+    <div><h2>숫자 퍼즐</h2><p>빈칸으로 조각을 밀어 1부터 순서대로 맞추는 슬라이드 퍼즐. 3×3, 4×4, 5×5.</p><div class="best" data-key="slide-best"></div></div>
+  </a>
+
+  <p class="help">📲 휴대폰 브라우저 메뉴에서 <b>홈 화면에 추가</b>를 누르면 앱처럼 쓸 수 있어요. 기록은 이 기기 안에만 저장돼요.</p>
+</div>
+<script>
+  const labels = {
+    'snake-best': (v) => `최고 점수 ${v}점`,
+    'memory-best': (v) => `최고 기록 ${v}`,
+    'omok-wins': (v) => `컴퓨터에게 ${v}번 이김`,
+    'slide-best': (v) => `최고 기록 ${v}`,
+  };
+  document.querySelectorAll('.best').forEach((el) => {
+    let v = null;
+    try { v = localStorage.getItem(el.dataset.key); } catch (e) {}
+    if (v) el.textContent = labels[el.dataset.key](v);
+  });
+  const net = document.getElementById('net');
+  if (!navigator.onLine) net.textContent = '지금은 오프라인이에요. 그래도 게임은 모두 할 수 있어요!';
+</script>
+<script src="sw-register.js"></script>
+</body>
+</html>

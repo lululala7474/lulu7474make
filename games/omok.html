@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14121f">
+<title>오목</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="common.css">
+<style>
+  #board{display:block;width:100%;aspect-ratio:1;border-radius:12px;touch-action:manipulation;box-shadow:0 6px 20px rgba(0,0,0,.4)}
+  .row.small button{padding:8px 11px;font-size:14px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><a class="back" href="./">← 목록</a><h1>⚫ 오목</h1></div>
+  <div class="row small">
+    <button id="mCpu">컴퓨터와</button><button id="m2p">둘이서</button>
+    <span style="flex:1"></span>
+    <button id="dEasy">쉬움</button><button id="dHard">어려움</button>
+  </div>
+  <div class="row small" id="colorRow">
+    <button id="cBlack">내가 흑 (먼저)</button><button id="cWhite">내가 백 (나중)</button>
+  </div>
+  <div class="stats">
+    <div class="stat"><small>나 승</small><b id="w">0</b></div>
+    <div class="stat"><small>컴퓨터 승</small><b id="l">0</b></div>
+    <div class="stat"><small>차례</small><b id="turn">⚫</b></div>
+  </div>
+  <canvas id="board" width="600" height="600"></canvas>
+  <div class="msg" id="msg"></div>
+  <div class="row" style="justify-content:center">
+    <button class="main" id="new">새 게임</button><button id="undo">무르기</button>
+  </div>
+  <p class="help">가로·세로·대각선으로 내 돌 5개를 먼저 이으면 이겨요.<br>
+  휴대폰에서는 실수를 막으려고 <b>같은 자리를 두 번 눌러야</b> 돌이 놓여요 (처음 누르면 미리보기).</p>
+</div>
+<script>
+const N = 15, cv = document.getElementById('board'), ctx = cv.getContext('2d');
+const PAD = 26, G = (cv.width - PAD * 2) / (N - 1);
+const $ = (id) => document.getElementById(id);
+const S = JSON.parse(localStorage.getItem('omok-settings') || '{}');
+let mode = S.mode || 'cpu', hard = S.hard !== false, me = S.me || 1; // 1 = 흑, 2 = 백
+let pvp = { b: 0, w: 0 };
+let board, turn, history, over, ghost = null, thinking = false, winLine = null;
+let wins = +(localStorage.getItem('omok-wins') || 0), losses = +(localStorage.getItem('omok-losses') || 0);
+
+function save() { localStorage.setItem('omok-settings', JSON.stringify({ mode, hard, me })); }
+function ui() {
+  $('mCpu').classList.toggle('on', mode === 'cpu'); $('m2p').classList.toggle('on', mode === '2p');
+  $('dEasy').classList.toggle('on', !hard); $('dHard').classList.toggle('on', hard);
+  $('cBlack').classList.toggle('on', me === 1); $('cWhite').classList.toggle('on', me === 2);
+  [$('dEasy'), $('dHard'), $('cBlack'), $('cWhite')].forEach((b) => b.disabled = mode !== 'cpu');
+  $('w').textContent = mode === 'cpu' ? wins : pvp.b; $('l').textContent = mode === 'cpu' ? losses : pvp.w;
+  $('w').previousElementSibling.textContent = mode === 'cpu' ? '나 승' : '흑 승';
+  $('l').previousElementSibling.textContent = mode === 'cpu' ? '컴퓨터 승' : '백 승';
+  $('turn').textContent = turn === 1 ? '⚫' : '⚪';
+}
+function newGame() {
+  board = Array.from({ length: N }, () => Array(N).fill(0));
+  turn = 1; history = []; over = false; ghost = null; winLine = null; thinking = false;
+  $('msg').className = 'msg';
+  $('msg').textContent = mode === 'cpu' ? (me === 1 ? '당신이 흑이에요. 먼저 두세요!' : '컴퓨터가 먼저 둡니다') : '흑부터 번갈아 두세요';
+  ui();
+  draw();
+  if (mode === 'cpu' && me === 2) cpuMove();
+}
+function draw() {
+  const g = ctx.createLinearGradient(0, 0, cv.width, cv.height);
+  g.addColorStop(0, '#e8bd72'); g.addColorStop(1, '#d4a257');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.strokeStyle = '#6b4a1e'; ctx.lineWidth = 1.2;
+  for (let i = 0; i < N; i++) {
+    ctx.beginPath(); ctx.moveTo(PAD, PAD + i * G); ctx.lineTo(PAD + (N - 1) * G, PAD + i * G); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(PAD + i * G, PAD); ctx.lineTo(PAD + i * G, PAD + (N - 1) * G); ctx.stroke();
+  }
+  ctx.fillStyle = '#6b4a1e';
+  [[3, 3], [11, 3], [7, 7], [3, 11], [11, 11]].forEach(([x, y]) => { ctx.beginPath(); ctx.arc(PAD + x * G, PAD + y * G, 4, 0, 7); ctx.fill(); });
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (board[y][x]) stone(x, y, board[y][x]);
+  const last = history[history.length - 1];
+  if (last) { ctx.fillStyle = '#ff4d6d'; ctx.beginPath(); ctx.arc(PAD + last[0] * G, PAD + last[1] * G, 5, 0, 7); ctx.fill(); }
+  if (ghost && !board[ghost[1]][ghost[0]]) { ctx.globalAlpha = 0.5; stone(ghost[0], ghost[1], turn); ctx.globalAlpha = 1; }
+  if (winLine) {
+    ctx.strokeStyle = '#ff4d6d'; ctx.lineWidth = 5; ctx.lineCap = 'round'; ctx.beginPath();
+    ctx.moveTo(PAD + winLine[0][0] * G, PAD + winLine[0][1] * G); ctx.lineTo(PAD + winLine[1][0] * G, PAD + winLine[1][1] * G); ctx.stroke();
+  }
+}
+function stone(x, y, c) {
+  const cx = PAD + x * G, cy = PAD + y * G, r = G * 0.45;
+  const g = ctx.createRadialGradient(cx - r / 3, cy - r / 3, r / 6, cx, cy, r);
+  if (c === 1) { g.addColorStop(0, '#666'); g.addColorStop(1, '#0a0a0a'); } else { g.addColorStop(0, '#fff'); g.addColorStop(1, '#cfcfcf'); }
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.fill();
+}
+const DIRS = [[1, 0], [0, 1], [1, 1], [1, -1]];
+const inside = (x, y) => x >= 0 && y >= 0 && x < N && y < N;
+function checkWin(x, y, c) {
+  for (const [dx, dy] of DIRS) {
+    let a = 0, b = 0;
+    while (inside(x + (a + 1) * dx, y + (a + 1) * dy) && board[y + (a + 1) * dy][x + (a + 1) * dx] === c) a++;
+    while (inside(x - (b + 1) * dx, y - (b + 1) * dy) && board[y - (b + 1) * dy][x - (b + 1) * dx] === c) b++;
+    if (a + b + 1 >= 5) return [[x + a * dx, y + a * dy], [x - b * dx, y - b * dy]];
+  }
+  return null;
+}
+function place(x, y) {
+  board[y][x] = turn; history.push([x, y]); ghost = null;
+  const line = checkWin(x, y, turn);
+  if (line) { winLine = line; finish(turn); }
+  else if (history.length === N * N) { over = true; $('msg').textContent = '무승부!'; }
+  else { turn = 3 - turn; $('turn').textContent = turn === 1 ? '⚫' : '⚪'; }
+  draw();
+}
+function finish(c) {
+  over = true; $('msg').className = 'msg win';
+  if (mode === 'cpu') {
+    if (c === me) { wins++; localStorage.setItem('omok-wins', wins); $('msg').textContent = '🎉 이겼어요!'; }
+    else { losses++; localStorage.setItem('omok-losses', losses); $('msg').className = 'msg'; $('msg').textContent = '😢 컴퓨터가 이겼어요. 다시 도전!'; }
+    $('w').textContent = wins; $('l').textContent = losses;
+  } else {
+    c === 1 ? pvp.b++ : pvp.w++;
+    $('w').textContent = pvp.b; $('l').textContent = pvp.w;
+    $('msg').textContent = (c === 1 ? '⚫ 흑' : '⚪ 백') + ' 승리!';
+  }
+}
+
+/* ---- 컴퓨터: 빈칸마다 공격 점수 + 수비 점수를 매겨 가장 좋은 곳에 둠 ---- */
+function lineScore(x, y, dx, dy, c) {
+  // (x,y)에 c를 놓았다고 가정하고 한 방향의 모양을 점수로
+  let cnt = 1, open = 0, gap = 0;
+  for (const s of [1, -1]) {
+    let i = 1, usedGap = false;
+    while (true) {
+      const nx = x + dx * i * s, ny = y + dy * i * s;
+      if (!inside(nx, ny)) break;
+      const v = board[ny][nx];
+      if (v === c) { cnt++; i++; continue; }
+      if (v === 0 && !usedGap) {
+        const mx = nx + dx * s, my = ny + dy * s;
+        if (inside(mx, my) && board[my][mx] === c) { usedGap = true; gap++; i++; continue; }
+        open++;
+      }
+      break;
+    }
+  }
+  if (cnt >= 5 && gap === 0) return 1000000;
+  if (cnt >= 5) return 12000;               // 한 칸 띈 4 (채우면 5)
+  if (cnt === 4) return gap ? (open === 2 ? 9000 : 3000) : open === 2 ? 100000 : open === 1 ? 12000 : 0;
+  if (cnt === 3) return open === 2 ? (gap ? 3500 : 5000) : open === 1 ? 500 : 0;
+  if (cnt === 2) return open === 2 ? 400 : open === 1 ? 50 : 0;
+  return open === 2 ? 20 : open === 1 ? 5 : 0;
+}
+function cellScore(x, y, c) {
+  let sum = 0, big = 0;
+  for (const [dx, dy] of DIRS) { const s = lineScore(x, y, dx, dy, c); sum += s; if (s >= 3500) big++; }
+  if (big >= 2) sum += 60000; // 쌍삼·사삼 같은 겹치는 위협
+  return sum;
+}
+function cpuMove() {
+  thinking = true; $('msg').textContent = '컴퓨터가 생각 중...';
+  setTimeout(() => {
+    const ai = turn, op = 3 - ai;
+    if (!history.length) { place(7, 7); thinking = false; $('msg').textContent = '당신 차례예요'; return; }
+    let best = [], bestScore = -1;
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      if (board[y][x] || !near(x, y)) continue;
+      let s = cellScore(x, y, ai) * 1.1 + cellScore(x, y, op);
+      if (!hard) s = s * (0.6 + Math.random() * 0.8) - (cellScore(x, y, op) > 4000 && Math.random() < 0.35 ? cellScore(x, y, op) : 0);
+      s += 7 - Math.max(Math.abs(x - 7), Math.abs(y - 7)) * 0.3;
+      if (s > bestScore + 0.01) { bestScore = s; best = [[x, y]]; } else if (Math.abs(s - bestScore) <= 0.01) best.push([x, y]);
+    }
+    const [x, y] = best[Math.floor(Math.random() * best.length)];
+    place(x, y); thinking = false;
+    if (!over) $('msg').textContent = '당신 차례예요';
+  }, 250);
+}
+function near(x, y) {
+  for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) if (inside(x + dx, y + dy) && board[y + dy][x + dx]) return true;
+  return false;
+}
+
+cv.addEventListener('pointerup', (e) => {
+  if (over || thinking || (mode === 'cpu' && turn !== me)) return;
+  const r = cv.getBoundingClientRect(), k = cv.width / r.width;
+  const x = Math.round(((e.clientX - r.left) * k - PAD) / G), y = Math.round(((e.clientY - r.top) * k - PAD) / G);
+  if (!inside(x, y) || board[y][x]) return;
+  if (e.pointerType !== 'mouse' && !(ghost && ghost[0] === x && ghost[1] === y)) { ghost = [x, y]; draw(); return; }
+  place(x, y);
+  if (!over && mode === 'cpu') cpuMove();
+  else if (!over) $('msg').textContent = (turn === 1 ? '⚫ 흑' : '⚪ 백') + ' 차례';
+});
+cv.addEventListener('pointermove', (e) => {
+  if (e.pointerType !== 'mouse' || over || thinking || (mode === 'cpu' && turn !== me)) return;
+  const r = cv.getBoundingClientRect(), k = cv.width / r.width;
+  const x = Math.round(((e.clientX - r.left) * k - PAD) / G), y = Math.round(((e.clientY - r.top) * k - PAD) / G);
+  const g = inside(x, y) ? [x, y] : null;
+  if (String(g) !== String(ghost)) { ghost = g; draw(); }
+});
+$('undo').onclick = () => {
+  if (thinking || !history.length) return;
+  const pop = () => { const [x, y] = history.pop(); board[y][x] = 0; };
+  pop();
+  // 컴퓨터 대전: 다시 내 차례가 될 때까지 되돌림
+  if (mode === 'cpu') while (history.length && (history.length % 2 === 0 ? 1 : 2) !== me) pop();
+  turn = history.length % 2 === 0 ? 1 : 2; over = false; winLine = null; ghost = null;
+  $('msg').className = 'msg'; $('msg').textContent = '한 수 물렀어요'; ui(); draw();
+  if (mode === 'cpu' && turn !== me) cpuMove();
+};
+$('new').onclick = newGame;
+$('mCpu').onclick = () => { mode = 'cpu'; save(); newGame(); };
+$('m2p').onclick = () => { mode = '2p'; save(); newGame(); };
+$('dEasy').onclick = () => { hard = false; save(); ui(); };
+$('dHard').onclick = () => { hard = true; save(); ui(); };
+$('cBlack').onclick = () => { me = 1; save(); newGame(); };
+$('cWhite').onclick = () => { me = 2; save(); newGame(); };
+newGame();
+</script>
+<script src="sw-register.js"></script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+{
+  "name": "오프라인 게임 모음",
+  "short_name": "오프라인 게임",
+  "description": "인터넷 없이 하는 게임: 뱀 게임, 카드 짝맞추기, 오목, 숫자 퍼즐",
+  "lang": "ko",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#14121f",
+  "theme_color": "#14121f",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
