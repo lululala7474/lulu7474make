@@ -12,6 +12,7 @@
 | [`rhythm/`](rhythm/) | ASKL 리듬 | A·S·K·L 4키 리듬게임 (음악 파일 자동 노트, 유튜브 영상 + 직접 찍은 노트, 채보 공유, 키 설정, UI 크기, 판정선 위치) |
 | [`exchange/`](exchange/) | 환율노트 | 달러·유로·엔·위안·파운드 환율, 7일/30일 분석, 관련 뉴스 |
 | [`downloads/`](downloads/) | APK 파일 | 전국날씨·환율노트 안드로이드 설치 파일 |
+| [`autotap/`](autotap/) | 자동 터치 도우미 | 폰 화면에서 X·스킵 버튼을 찾아 대신 눌러 주는 PC 프로그램 (파이썬 + ADB) |
 | [`tools/android-apk/`](tools/android-apk/) | 빌드 도구 | 웹앱을 안드로이드 APK로 포장하는 스크립트 |
 
 맨 위의 `index.html`은 모든 앱으로 가는 첫 화면입니다.
